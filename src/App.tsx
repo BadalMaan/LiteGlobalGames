@@ -60,7 +60,9 @@ const SKY_BRIDGE: Game = { id: 'sky-bridge', title: 'Sky Bridge', img: '/images/
 const LUDO: Game = { id: 'ludo', title: 'Ludo', img: '/images/games/ludo.jpg', src: '/ludo.html', tag: 'Fun' }
 const HIDE_SEEK: Game = { id: 'house-hide-seek', title: 'House Hide & Seek', img: '/images/games/hide-seek.jpg', src: '/hide-seek.html', tag: 'Fun' }
 const GUESS_GAMES: Game = { id: 'guess-games', title: 'Guess Games', img: '/images/games/guess-games.jpg?v=2', src: '/guess-games.html', tag: 'Fun' }
-const FUN_GAMES: Game[] = [CAR_RACE, SKY_BRIDGE, LUDO, HIDE_SEEK, GUESS_GAMES]
+const LASER_CAGE: Game = { id: 'laser-cage', title: 'Laser Cage', img: '/images/games/laser-cage.jpg', src: '/laser-cage.html', tag: 'Fun' }
+const IMPOSTER: Game = { id: 'imposter', title: 'Imposter', img: '/images/games/imposter.jpg', src: '/imposter.html', tag: 'Fun' }
+const FUN_GAMES: Game[] = [CAR_RACE, SKY_BRIDGE, LASER_CAGE, IMPOSTER, LUDO, HIDE_SEEK, GUESS_GAMES]
 
 
 function initials(name: string) {

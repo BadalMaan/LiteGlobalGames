@@ -78,12 +78,14 @@ const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)
 
 /* ── course layout ───────────────────────────────────────── */
 const COLS = 6;
-const LANE_STEP = 3.04;
-const TILE_W = 2.98, TILE_H = 0.55, TILE_D = 2.98;
-const COL_Z = Array.from({ length: COLS }, (_, i) => -9.9 - i * 3.04);
+const LANE_STEP = 4.0;
+/* big, long boards: the bridge runs all the way from the lawn to the far island */
+const TILE_W = 3.9, TILE_H = 0.55, TILE_D = 4.1, ROW_PITCH = 4.2;
+const COL_Z = Array.from({ length: COLS }, (_, i) => -24.85 + (COLS - 1 - i) * ROW_PITCH);
 const START_R = 8.4;
+const START_Z = COL_Z[0] + TILE_D / 2 + START_R;   /* the start lawn touches the first row */
 const FAR_Z = -41, FAR_R = 13.0;
-const START_ROW_Z = -6.4;
+const START_ROW_Z = START_Z - 6.4;
 const CROSS_ROW_Z = -34.5;
 const CRATE_Z = -37.8;
 /* the plane boxes follow the rank: 1st needs none, then 2, 3, 4, 5 and 5 —
@@ -95,7 +97,7 @@ let LANE_X = [-LANE_STEP, 0, LANE_STEP];
 const HOME_Z = -126, HOME_R = 11.5;   /* the house stage sits far out in the sky, well behind the plane field */
 /* the two big fields: the plane field after the bridge and the house field */
 const FIELD_W = 150;
-const FAR_FRONT = -27.8, FAR_DEPTH = 27;
+const FAR_FRONT = -27.8, FAR_DEPTH = 56;
 /* the house stage is two fields with open sky between them: the gate field in
    front, and the house field behind it. Three stone paths cross the gap, but
    only one really reaches the far side — the other two break off mid-air. */
@@ -248,7 +250,7 @@ function stoneTexture(){
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 1;
+  tex.anisotropy = 2;
   tex.repeat.set(0.55, 0.55);
   return tex;
 }
@@ -404,7 +406,7 @@ function earthTexture(){
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 1;
+  tex.anisotropy = 2;
   return tex;
 }
 
@@ -415,21 +417,25 @@ const EARTH_TEX = earthTexture();
 
 /* ── renderer / scene ────────────────────────────────────── */
 const canvas = $('#scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'default' });
+// LITE build for very low-end phones
+const LITE_WEAK = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
 // resolution follows the frame rate: down quickly when frames run slow, back up
 // only after a long smooth stretch
-const PR_MAX = Math.min(window.devicePixelRatio || 1, 1), PR_MIN = Math.min(PR_MAX, 0.5);
+const PR_MAX = Math.min(window.devicePixelRatio || 1, LITE_WEAK ? 1 : 1.35), PR_MIN = Math.min(PR_MAX, 0.55);
 let prNow = PR_MAX;
 const perf = { t: 0, n: 0, good: 0 };
 function trackPerf(rawDt){
   perf.t += rawDt; perf.n++;
   if (perf.t < 1) return;
   const fps = perf.n / perf.t; perf.t = 0; perf.n = 0;
-  if (fps < 48 && prNow > PR_MIN){ prNow = Math.max(PR_MIN, prNow - 0.2); perf.good = 0; resize(); }
+  if (fps < 45 && prNow > PR_MIN){ prNow = Math.max(PR_MIN, prNow - 0.2); perf.good = 0; resize(); }
+  // still slow at the lowest sharpness: switch the soft shadows off for good
+  else if (fps < 40 && renderer.shadowMap.enabled){ renderer.shadowMap.enabled = false; scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); }); }
   else if (fps > 58 && prNow < PR_MAX && ++perf.good >= 6){ prNow = Math.min(PR_MAX, prNow + 0.1); perf.good = 0; resize(); }
 }
 renderer.setPixelRatio(prNow);
-renderer.shadowMap.enabled = false; // low-end build: no shadow map
+renderer.shadowMap.enabled = !LITE_WEAK;          // LITE: plain shadows, smaller map, off on weak phones
 renderer.shadowMap.type = THREE.PCFShadowMap;
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 if ('toneMapping' in renderer){
@@ -438,20 +444,20 @@ if ('toneMapping' in renderer){
 }
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog('#cfe8f6', 120, 400);
+scene.fog = new THREE.Fog('#bfe3f9', 110, 380);
 
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 900);
 camera.position.set(0, 8, 14);
 
 const skyDome = new THREE.Mesh(
-  new THREE.SphereGeometry(420, 16, 10),
+  new THREE.SphereGeometry(420, 32, 20),
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      top: { value: new THREE.Color('#3f9fdd') },
-      mid: { value: new THREE.Color('#a8dcf7') },
-      low: { value: new THREE.Color('#e9f4ee') }
+      top: { value: new THREE.Color('#2a8ee6') },
+      mid: { value: new THREE.Color('#8fd0f7') },
+      low: { value: new THREE.Color('#cfeafb') }
     },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: [
@@ -472,8 +478,8 @@ scene.add(new THREE.AmbientLight('#fff3e2', 0.3));
 
 const sun = new THREE.DirectionalLight('#fff4d9', 1.9);
 sun.position.set(34, 46, 26);
-sun.castShadow = false;
-sun.shadow.mapSize.set(512, 512);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -46;
 sun.shadow.camera.right = 46;
 sun.shadow.camera.top = 46;
@@ -496,7 +502,7 @@ function buildSky(){
     const g = new THREE.Group();
     const blobs = 5 + Math.floor(Math.random() * 4);
     for (let b = 0; b < blobs; b++){
-      const s = new THREE.Mesh(new THREE.SphereGeometry(rand(2.2, 5.0), 7, 5), cloudMat);
+      const s = new THREE.Mesh(new THREE.SphereGeometry(rand(2.2, 5.0), 12, 9), cloudMat);
       s.position.set((b - blobs / 2) * 2.8 + rand(-0.6, 0.6), rand(0, 1.4), rand(-1, 1));
       s.scale.y = 0.58;
       g.add(s);
@@ -523,16 +529,16 @@ function island(radius, z, grass = '#86b862'){
   const g = new THREE.Group();
   g.position.set(0, 0, z);
 
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.985, 1.15, 28), mat(grass, { rough: 0.95, map: GRASS_TEX }));
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.985, 1.15, 60), mat(grass, { rough: 0.95, map: GRASS_TEX }));
   top.position.y = -0.575;
   top.receiveShadow = true;
   g.add(top);
 
-  const lip = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.004, radius * 1.004, 0.34, 28), mat('#c9bfa9', { rough: 0.95 }));
+  const lip = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.004, radius * 1.004, 0.34, 60), mat('#c9bfa9', { rough: 0.95 }));
   lip.position.y = -1.32;
   g.add(lip);
 
-  const dirt = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.98, radius * 0.8, 1.9, 28), mat('#9c7c56', { rough: 1 }));
+  const dirt = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.98, radius * 0.8, 1.9, 60), mat('#9c7c56', { rough: 1 }));
   dirt.position.y = -2.4;
   g.add(dirt);
 
@@ -614,6 +620,133 @@ function bush(x, z, s){
   return b;
 }
 
+/* ── the bridge stage, as in the picture ───────────────────
+   a small floating island at the far end with a checkered finish line, two
+   cliffs at the sides, mountains and clouds far below: nothing else */
+const BV = { lookY: 0, lookZ: -11.1, offY: 17, offZ: 34.1, fov: 23, fovTall: 50 };
+
+function roundTree(x, z, s){
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.24 * s, 1.3 * s, 8), mat('#8a5a33', { rough: 1 }));
+  trunk.position.y = 0.65 * s;
+  trunk.castShadow = true;
+  g.add(trunk);
+  const greens = ['#4caa2e', '#5cbd38', '#6fcd45', '#58b534'];
+  [[0, 1.85, 0, 0.95], [-0.62, 1.55, 0.1, 0.7], [0.6, 1.6, -0.1, 0.72], [0.05, 2.5, 0.05, 0.68], [0.1, 1.5, 0.55, 0.62]].forEach(([bx, by, bz, r], i) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r * s, 14, 10), mat(greens[i % greens.length], { rough: 0.9 }));
+    b.position.set(bx * s, by * s, bz * s);
+    b.castShadow = true;
+    g.add(b);
+  });
+  g.position.set(x, 0, z);
+  g.rotation.y = rand(0, 6);
+  return g;
+}
+
+function greyRock(x, z, s){
+  const r = new THREE.Mesh(new THREE.SphereGeometry(0.6 * s, 18, 12), mat('#b9bcc0', { rough: 0.9 }));
+  r.position.set(x, 0.2 * s, z);
+  r.scale.set(1.3, 0.75, 1);
+  r.castShadow = true;
+  return r;
+}
+
+/* a floating cliff: a soft grass top and brown rock columns hanging below */
+function cliffIsland(w, d, cliffH){
+  const g = new THREE.Group();
+  const top = new THREE.Mesh(slabGeo(w, 0.9, d, 0.45), mat('#93e04f', { rough: 0.95, map: GRASS_TEX }));
+  top.position.y = -0.45;
+  top.receiveShadow = true;
+  g.add(top);
+  const browns = [mat('#a8724a', { rough: 1 }), mat('#946240', { rough: 1 }), mat('#b88356', { rough: 1 })];
+  const core = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, cliffH * 0.5, d * 0.9), browns[1]);
+  core.position.y = -0.9 - cliffH * 0.25;
+  g.add(core);
+  const per = (len) => Math.max(3, Math.round(len / 1.4));
+  const edge = (x0, z0, x1, z1) => {
+    const n = per(Math.hypot(x1 - x0, z1 - z0));
+    for (let i = 0; i <= n; i++){
+      const k = i / n, h = cliffH * rand(0.5, 1), r = rand(1.0, 1.4);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.55, h, 12), browns[i % 3]);
+      col.position.set(x0 + (x1 - x0) * k, -0.75 - h / 2, z0 + (z1 - z0) * k);
+      col.rotation.y = rand(0, 6);
+      g.add(col);
+    }
+  };
+  const hw = w / 2 - 0.7, hd = d / 2 - 0.7;
+  edge(-hw, hd, hw, hd); edge(-hw, -hd, hw, -hd); edge(-hw, -hd, -hw, hd); edge(hw, -hd, hw, hd);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(Math.min(w, d) * 0.42, cliffH * 1.25, 16), browns[1]);
+  tip.rotation.x = Math.PI;
+  tip.position.y = -0.9 - cliffH * 0.62;
+  g.add(tip);
+  return g;
+}
+
+function checkerTexture(){
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++){
+    x.fillStyle = (i + j) % 2 ? '#1d1f24' : '#ffffff';
+    x.fillRect(i * 16, j * 16, 16, 16);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 2;
+  return t;
+}
+
+function buildBridgeScenery(){
+  /* the end island: about as wide as the picture's, its back edge is the end of the world */
+  const endIsle = cliffIsland(17, 6.6, 5);
+  endIsle.position.set(0, 0, FAR_FRONT - 3.3);
+  const finish = new THREE.Mesh(new THREE.PlaneGeometry(12.1, 2.4), new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.7 }));
+  finish.rotation.x = -Math.PI / 2;
+  finish.position.set(0, 0.03, 3.3 - 1.3);
+  finish.receiveShadow = true;
+  endIsle.add(finish);
+  [[-7.3, -1.8, 0.6], [-5.8, -2.6, 0.5], [7.3, -1.9, 0.6], [5.8, -2.6, 0.5]].forEach(([x, z, s]) => endIsle.add(roundTree(x, z, s)));
+  [[-7.4, 0.6, 0.55], [7.4, 0.5, 0.55]].forEach(([x, z, s]) => endIsle.add(greyRock(x, z, s)));
+  scene.add(endIsle);
+
+  /* the two side cliffs, cut by the edges of the screen */
+  [[-1, -19], [1, 19]].forEach(([side, x]) => {
+    const c = cliffIsland(7, 5.5, 5);
+    c.position.set(x, -7, -56);
+    c.scale.setScalar(0.7);
+    [[-1.6, -1.2, 0.7], [1.6, 0.8, 0.6]].forEach(([tx, tz, s]) => c.add(roundTree(tx, tz, s)));
+    c.add(greyRock(side * -2.2, 1.2, 0.6));
+    scene.add(c);
+  });
+
+  /* far blue-green mountains under the horizon */
+  const hill = new THREE.MeshBasicMaterial({ color: '#8cc3c6', fog: false });
+  const hill2 = new THREE.MeshBasicMaterial({ color: '#a2d0d6', fog: false });
+  [[-120, -260, 70, 44], [-60, -280, 60, 36], [10, -300, 80, 40], [80, -270, 65, 46], [140, -250, 70, 38], [-170, -220, 60, 34], [180, -215, 60, 30]].forEach(([x, z, r, h], i) => {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 24), i % 2 ? hill : hill2);
+    m.position.set(x, -52 + h / 2, z);
+    m.scale.z = 0.5;
+    scene.add(m);
+  });
+
+  /* big soft cloud banks below and around the bridge, never over it */
+  const cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#eef7ff', emissiveIntensity: 0.82 });
+  const bank = (x, y, z, s) => {
+    const g = new THREE.Group();
+    for (let b = 0; b < 7; b++){
+      const m = new THREE.Mesh(new THREE.SphereGeometry(rand(2.6, 4.4), 14, 10), cloudMat);
+      m.position.set((b - 3) * 3 + rand(-0.8, 0.8), Math.sin(b / 6 * Math.PI) * 2 + rand(-0.4, 0.4), rand(-1.5, 1.5));
+      g.add(m);
+    }
+    g.position.set(x, y, z);
+    g.scale.setScalar(s);
+    scene.add(g);
+  };
+  [[-30, -10, -4, 0.9], [31, -10, -6, 0.95], [-40, -14, -34, 1.2], [42, -13, -38, 1.2], [-22, -17, -52, 1.1], [24, -17, -56, 1.1],
+   [-64, -16, -84, 1.6], [66, -15, -90, 1.6], [0, -30, -72, 1.8], [-16, -22, -20, 1.0], [17, -22, -18, 1.0]].forEach((c) => bank(...c));
+  return { endIsle };
+}
+
 /* ── the tile bridge (a view of the active player's own deck) ── */
 const tiles = [];
 const tileHits = [];
@@ -637,19 +770,21 @@ function buildBridge(laneCount){
     for (let l = 0; l < laneCount; l++){
       const group = new THREE.Group();
       group.position.set(LANE_X[l], 0, COL_Z[c]);
+      group.userData.bridgeSide = true;
 
       const baseMat = new THREE.MeshStandardMaterial({
         color: LANE_COLORS[l], roughness: 0.42, metalness: 0.02,
         emissive: new THREE.Color(LANE_COLORS[l]), emissiveIntensity: 0.1
       });
-      const base = new THREE.Mesh(slabGeo(TILE_W, TILE_H, TILE_D, 0.36), baseMat);
+      const base = new THREE.Mesh(slabGeo(TILE_W, TILE_H, TILE_D, 0.46), baseMat);
       base.position.y = -0.3;
       base.castShadow = true;
       base.receiveShadow = true;
       group.add(base);
 
+      /* the original glossy candy boards: a raised lighter cap on a bright base */
       const capMat = new THREE.MeshStandardMaterial({ color: LANE_TOPS[l], roughness: 0.35 });
-      const cap = new THREE.Mesh(slabGeo(TILE_W - 0.9, 0.14, TILE_D - 0.9, 0.28), capMat);
+      const cap = new THREE.Mesh(slabGeo(TILE_W * 0.7, 0.14, TILE_D * 0.7, 0.36), capMat);
       cap.position.y = -0.055;
       cap.receiveShadow = true;
       group.add(cap);
@@ -925,37 +1060,82 @@ function buildWays(){
       g.add(s);
     });
 
-    /* the stone path across the sky: every slab carries the gate's colour */
+    /* three different paths across the sky: wooden planks on ropes, mossy
+       stepping stones, and glowing crystal tiles — each carries its gate's colour */
     const slabs = [];
+    const style = i;
     const stone = mat('#e6dcc6', { rough: 0.92 });
     const inlay = mat(hue, { rough: 0.5, emissive: hue, emissiveIntensity: 0.18 });
+    const wood = mat('#b9814a', { rough: 0.8 }), woodDark = mat('#7c5130', { rough: 0.85 }), rope = mat('#e8d6a8', { rough: 0.9 });
+    const moss = mat('#76c043', { rough: 0.95 }), rock = mat('#a7a091', { rough: 1 });
+    const glass = new THREE.MeshStandardMaterial({ color: hue, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.82, emissive: new THREE.Color(hue), emissiveIntensity: 0.55 });
+    const glassEdge = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 });
     for (let k = 0; k < PATH_SLABS; k++){
       const sg = new THREE.Group();
       const z0 = -(SLAB_START + k * SLAB_PITCH);
       sg.position.set(0, 0, z0);
-      const base = slab(2.5, 0.42, 1.9, 0.14, '#e6dcc6', { rough: 0.92 });
-      base.material = stone;
-      base.position.y = -0.21;
-      base.castShadow = true;
-      base.receiveShadow = true;
-      sg.add(base);
-      const top = slab(1.7, 0.08, 1.3, 0.1, hue, {});
-      top.material = inlay;
-      top.position.y = 0.02;
-      sg.add(top);
-      const under = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.6, 6), mat('#9b9283', { rough: 1 }));
-      under.rotation.x = Math.PI;
-      under.position.y = -1.2;
-      sg.add(under);
-      if (k % 2 === 1){
-        [-1.35, 1.35].forEach((dx) => {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.0, 6), mat('#7a5a3a', { rough: 0.9 }));
-          post.position.set(dx, 0.5, 0);
-          sg.add(post);
-          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), new THREE.MeshBasicMaterial({ color: hue }));
-          bulb.position.set(dx, 1.08, 0);
-          sg.add(bulb);
+      if (style === 0){
+        /* a plank bridge: three boards, posts on both sides, rope rails to the next post */
+        [-0.62, 0, 0.62].forEach((dz, b) => {
+          const pl = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.2, 0.56), b === 1 ? wood : woodDark);
+          pl.position.set(rand(-0.05, 0.05), -0.1, dz);
+          pl.rotation.y = rand(-0.03, 0.03);
+          pl.castShadow = true; pl.receiveShadow = true;
+          sg.add(pl);
         });
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 1.8), inlay);
+        band.position.y = 0.02;
+        sg.add(band);
+        [-1.3, 1.3].forEach((dx) => {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.1, 6), woodDark);
+          post.position.set(dx, 0.45, 0);
+          sg.add(post);
+          const r = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, SLAB_PITCH, 5), rope);
+          r.rotation.x = Math.PI / 2;
+          r.position.set(dx, 0.9, -SLAB_PITCH / 2);
+          sg.add(r);
+          const knot = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: hue }));
+          knot.position.set(dx, 1.02, 0);
+          sg.add(knot);
+        });
+      } else if (style === 1){
+        /* round stepping stones with a mossy top, floating on little rock roots */
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 0.95, 0.5, 18), rock);
+        st.position.y = -0.27;
+        st.castShadow = true; st.receiveShadow = true;
+        sg.add(st);
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.08, 0.08, 18), moss);
+        top.position.y = 0.0;
+        top.receiveShadow = true;
+        sg.add(top);
+        const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 16), inlay);
+        dot.position.y = 0.05;
+        sg.add(dot);
+        const root = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.7, 7), rock);
+        root.rotation.x = Math.PI;
+        root.position.y = -1.35;
+        sg.add(root);
+        if (k % 2 === 0){
+          const fl = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(['#ff7aa8', '#ffd75e', '#ffffff'][k % 3], { rough: 0.6 }));
+          fl.position.set(0.7, 0.12, 0.35);
+          sg.add(fl);
+        }
+      } else {
+        /* hexagon crystal tiles that glow, with a floating shard under each */
+        const hex = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.28, 6), glass);
+        hex.position.y = -0.14;
+        hex.rotation.y = Math.PI / 6;
+        hex.castShadow = true;
+        sg.add(hex);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.04, 6, 6), glassEdge);
+        rim.rotation.x = Math.PI / 2;
+        rim.rotation.z = Math.PI / 6;
+        rim.position.y = 0.02;
+        sg.add(rim);
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glass);
+        shard.position.y = -1.1;
+        shard.scale.y = 1.7;
+        sg.add(shard);
       }
       g.add(sg);
       slabs.push({ group: sg, z: z0 });
@@ -1036,7 +1216,7 @@ function buildWays(){
     });
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.5, 1.8, 24),
+      new THREE.RingGeometry(1.5, 1.8, 40),
       new THREE.MeshBasicMaterial({ color: '#ffd75e', transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false })
     );
     ring.rotation.x = -Math.PI / 2;
@@ -1076,7 +1256,7 @@ function buildWaysLawn(){
 
   [[-9, -112.5, 1.0], [9, -112.5, 1.0], [-10.5, -117, 0.9], [10.5, -117, 0.9]].forEach(([x, z, sc]) => g.add(bush(x, z, sc)));
 
-  const petalGeo = new THREE.SphereGeometry(0.12, 5, 4);
+  const petalGeo = new THREE.SphereGeometry(0.12, 8, 6);
   [[-2.7, WAYS_Z + 0.6], [2.7, WAYS_Z + 0.6], [-8.2, WAYS_Z + 0.9], [8.2, WAYS_Z + 0.9]].forEach(([cx, cz]) => {
     for (let k = 0; k < 9; k++){
       const a = (k / 9) * Math.PI * 2;
@@ -1374,10 +1554,10 @@ function parkRivals(){
       p.yaw = Math.PI;
     } else if (p.step > 0){
       p.rig.root.position.copy(deckSpot(p));
-      p.yaw = 0;
+      p.yaw = Math.PI;
     } else {
       p.rig.root.position.copy(waitSpot(p.order, n));
-      p.yaw = 0;
+      p.yaw = Math.PI;   /* the crew stands with their backs to us, looking at the bridge */
     }
     p.target.copy(p.rig.root.position);
   });
@@ -1425,6 +1605,28 @@ function updateCamera(dt, elapsed){
     const need = clamp(9.5 / (Math.tan(vFov / 2) * aspect), 13, 34) / fit;
     camLook.set(0, -0.5, (WAYS_Z + BACK_FRONT) / 2 - 1.5);
     camOffset.set(0, need * 1.3, need * 0.78);
+  } else if (state.camMode === 'runway' && state.runWay){
+    /* the camera runs beside one path: just its runners, the path ahead and the drop */
+    const w = state.runWay;
+    const wx = w.group.position.x;
+    const one = state.runOne && state.runOne.rig.root.visible ? [state.runOne] : null;
+    const live = one || w.pickers.filter((q) => q.rig.root.visible);
+    let z = WAYS_Z + 2, y = 0;
+    if (live.length){
+      z = Math.min(...live.map((q) => q.rig.root.position.z));
+      y = Math.min(...live.map((q) => q.rig.root.position.y));
+    }
+    const side = state.runSide || (w.index === 0 ? -1 : 1);
+    const rx = one ? one[0].rig.root.position.x : wx;
+    camLook.set(rx, Math.max(-5, y * 0.75) + 0.9, z - 4.5);
+    camOffset.set(one ? side * 2.2 : side * 5.0 + wx * 0.15, one ? 7.2 : 6.6, one ? 7.0 : 8.6);
+  } else if (state.camMode === 'fight' && state.fight){
+    /* from the side of the ring, so the edge and the drop are in view */
+    const f = state.fight;
+    const ps = [f.a, f.v].filter((q) => q && q.rig.root.visible).map((q) => q.rig.root.position);
+    const c = ps.length ? ps.reduce((m, q) => m.add(q), new THREE.Vector3()).multiplyScalar(1 / ps.length) : f.center.clone();
+    camLook.set(c.x * 0.6, Math.max(-4, Math.min(1, c.y)) + 0.9, c.z);
+    camOffset.set(8.4, 5.4, 7.6);
   } else if (state.camMode === 'shuffle'){
     camLook.set(0, 1.1, WAYS_Z + 4.6);
     camOffset.set(0, 5.6, 11.5);
@@ -1435,8 +1637,13 @@ function updateCamera(dt, elapsed){
   } else if (state.camMode === 'bridge'){
     /* far enough back that the hero, the row ahead and the next two rows are
        all in frame — the runner used to sit below the bottom edge */
-    camLook.set(p.x * 0.5, 0.9, p.z - 3.1);
-    camOffset.set(0, 8.5, 12.5);
+    /* phones held upright look down more steeply, so the bridge still fills the height */
+    /* the same framing, carried along with the player as they cross: the camera
+       slides forward row by row and leans toward the player's lane */
+    /* the original angle, scaled up with the bigger boards so they read the same size */
+    const K = LANE_STEP / 3.04;
+    camLook.set(p.x * 0.5, 0.9, p.z - 3.1 * K);
+    camOffset.set(0, 8.5 * K, 12.5 * K);
   } else if (state.camMode === 'boxes'){
     /* close on the chests, so the gold trim and the gem read on a big panel */
     camLook.set(0, 0.9, CRATE_Z - 1.2);
@@ -1460,6 +1667,12 @@ function updateCamera(dt, elapsed){
   camGoal.copy(camLook).addScaledVector(camOffset, fit);
 
   const k = 1 - Math.pow(0.0008, dt);
+  /* the bridge view is a long lens: the bridge fills the screen top to bottom */
+  const wantFov = aspect < 1 ? 66 : 55;
+  if (Math.abs(camera.fov - wantFov) > 0.01){
+    camera.fov += (wantFov - camera.fov) * k;
+    camera.updateProjectionMatrix();
+  }
   camera.position.lerp(camGoal, k);
   lookCur.lerp(lookGoal, k);
   camera.lookAt(lookCur);
@@ -1544,7 +1757,7 @@ function sparkleBurst(x, y, z, color, count = 12, spread = 1.3){
 const rings = [];
 function ringPulse(pos, color){
   const m = new THREE.Mesh(
-    new THREE.RingGeometry(0.6, 0.88, 20),
+    new THREE.RingGeometry(0.6, 0.88, 36),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
   );
   m.rotation.x = -Math.PI / 2;
@@ -1574,7 +1787,7 @@ function tornadoBurst(x, z, color){
   const bits = [];
   for (let i = 0; i < 24; i++){
     const b = new THREE.Mesh(
-      new THREE.SphereGeometry(rand(0.07, 0.13), 6, 4),
+      new THREE.SphereGeometry(rand(0.07, 0.13), 8, 6),
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false })
     );
     const a = (i / 24) * Math.PI * 2;
@@ -1650,7 +1863,7 @@ function buildCrates(){
       const strap = new THREE.Mesh(new THREE.BoxGeometry(0.17, 1.16, 1.8), gold());
       strap.position.set(x, -0.04, 0);
       g.add(strap);
-      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4), gold());
+      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), gold());
       stud.position.set(x, 0.48, 0.9);
       g.add(stud);
     });
@@ -1694,7 +1907,7 @@ function buildCrates(){
     g.add(halo);
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.28, 1.52, 20),
+      new THREE.RingGeometry(1.28, 1.52, 36),
       new THREE.MeshBasicMaterial({ color: '#ffd75e', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false })
     );
     ring.rotation.x = -Math.PI / 2;
@@ -1888,7 +2101,7 @@ function buildEarth(){
   g.visible = false;
 
   const globe = new THREE.Mesh(
-    new THREE.SphereGeometry(EARTH_R, 28, 18),
+    new THREE.SphereGeometry(EARTH_R, 64, 44),
     new THREE.MeshStandardMaterial({
       map: EARTH_TEX, roughness: 0.9, metalness: 0.02,
       emissive: new THREE.Color('#0d2c52'), emissiveIntensity: 0.35
@@ -1899,13 +2112,13 @@ function buildEarth(){
   g.add(globe);
 
   const glow = new THREE.Mesh(
-    new THREE.SphereGeometry(EARTH_R * 1.06, 20, 12),
+    new THREE.SphereGeometry(EARTH_R * 1.06, 48, 32),
     new THREE.MeshBasicMaterial({ color: '#8fd7ff', transparent: true, opacity: 0.16, side: THREE.BackSide, depthWrite: false })
   );
   g.add(glow);
 
   const halo = new THREE.Mesh(
-    new THREE.RingGeometry(EARTH_R * 1.02, EARTH_R * 1.18, 32),
+    new THREE.RingGeometry(EARTH_R * 1.02, EARTH_R * 1.18, 64),
     new THREE.MeshBasicMaterial({ color: '#9fe4ff', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
   );
   halo.rotation.x = -Math.PI / 2;
@@ -1942,7 +2155,7 @@ function nearestSafe(p, col){
 
 function waitSpot(i, total){
   const k = i - (total - 1) / 2;
-  return new THREE.Vector3(k * 1.9, 0, START_ROW_Z + 3.4);
+  return new THREE.Vector3(k * 1.9, 0, START_ROW_Z + 2.0);
 }
 
 /* the second point past the bridge, where everyone waits for the rest */
@@ -1985,10 +2198,10 @@ async function beginTurn(){
   const spot = deckSpot(p);
   p.rig.root.position.set(spot.x, 0, spot.z);
   p.target.copy(spot);
-  p.rig.root.rotation.set(0, 0, 0);
+  p.rig.root.rotation.set(0, Math.PI, 0);
   p.rig.root.visible = true;
   p.shadow.visible = true;
-  p.yaw = 0;
+  p.yaw = Math.PI;
   setHeroMode(p.rig, 'idle');
   snapCamera();
   await beamIn(p);
@@ -2342,7 +2555,8 @@ async function startFinale(){
   renderPowers();
   renderCards();
   setPhase('THE FINAL STAGE');
-  revealEarth();
+  state.showField = true;
+  state.showHome = false;
 
   const ranked = rankList();
   if (!ranked.length){ showResult(null); return; }
@@ -2918,43 +3132,223 @@ async function openBoxFx(crate, p){
 }
 
 /* the plane lifts the whole crew off to the house island */
-async function flyVillage(from){
-  state.cutscene = true;
-  state.camMode = 'still';
+/* ── the long flight: up through the clouds, round the Earth, down to the house ── */
+function buildFieldClouds(){
+  /* a soft sea of cloud just past the back of the plane field: the field fills
+     the screen and nothing else shows behind it but sky and cloud */
+  const g = new THREE.Group();
+  const cm = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#dfefff', emissiveIntensity: 0.55 });
+  const back = FAR_FRONT - FAR_DEPTH;
+  for (let i = 0; i < 26; i++){
+    const c = new THREE.Group();
+    const blobs = 5 + rndInt(4);
+    for (let b = 0; b < blobs; b++){
+      const m = new THREE.Mesh(new THREE.SphereGeometry(rand(3.2, 6.4), 14, 10), cm);
+      m.position.set((b - blobs / 2) * 4.2 + rand(-1, 1), rand(-0.6, 1.8), rand(-2, 2));
+      m.scale.y = 0.62;
+      c.add(m);
+    }
+    const row = i % 2;
+    c.position.set(-78 + (i / 25) * 156 + rand(-4, 4), rand(-5, 1.5) + row * 2.5, back - 8 - row * 12 - rand(0, 6));
+    c.scale.setScalar(rand(1.0, 1.6));
+    g.add(c);
+  }
+  scene.add(g);
+  return g;
+}
 
-  const land = new THREE.Vector3(0, 0.62, WAYS_Z + 6.4);
-  const curve = new THREE.CatmullRomCurve3([
-    from.clone(),
-    new THREE.Vector3(from.x, from.y + 0.4, from.z - 7),
-    new THREE.Vector3(0, 6, -60),
-    new THREE.Vector3(0, 15, -76),
-    new THREE.Vector3(0, 13, -92),
-    new THREE.Vector3(0, 6, land.z + 12),
-    land
-  ]);
+function buildStars(){
+  const n = 1600, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++){
+    const v = new THREE.Vector3(rand(-1, 1), rand(-0.25, 1), rand(-1, 1)).normalize().multiplyScalar(rand(330, 395));
+    pos.set([v.x, v.y, v.z - 60], i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#fff6d8', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  pts.visible = false;
+  scene.add(pts);
+  return pts;
+}
 
+/* a glowing trail of sparkles behind the plane while it flies through the dark */
+function buildTrail(){
+  const g = new THREE.Group();
+  const bits = [];
+  for (let i = 0; i < 46; i++){
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: i % 3 ? '#9fe4ff' : '#ffd6f5', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.visible = false;
+    g.add(sp);
+    bits.push({ sp, life: 0 });
+  }
+  scene.add(g);
+  let next = 0, acc = 0;
+  const t = {
+    live: false,
+    emit(at){
+      const b = bits[next]; next = (next + 1) % bits.length;
+      b.sp.position.copy(at).add(new THREE.Vector3(rand(-0.3, 0.3), rand(-0.3, 0.3), rand(-0.3, 0.3)));
+      b.life = 1; b.sp.visible = true;
+    },
+    tick(dt){
+      acc += dt;
+      bits.forEach((b) => {
+        if (b.life <= 0) return;
+        b.life -= dt * 0.9;
+        const k = Math.max(0, b.life);
+        b.sp.material.opacity = k * 0.85;
+        b.sp.scale.setScalar(0.6 + (1 - k) * 2.2);
+        if (k <= 0) b.sp.visible = false;
+      });
+      if (t.live && acc > 0.025){
+        acc = 0;
+        const tail = new THREE.Vector3(0, 0.1, 2.6).applyQuaternion(plane.group.quaternion).add(plane.group.position);
+        t.emit(tail);
+      }
+    }
+  };
+  return t;
+}
+
+const SKY_DAY = { top: new THREE.Color('#2a8ee6'), mid: new THREE.Color('#8fd0f7'), low: new THREE.Color('#cfeafb'), fog: new THREE.Color('#bfe3f9') };
+const SKY_NIGHT = { top: new THREE.Color('#090624'), mid: new THREE.Color('#2c1660'), low: new THREE.Color('#6a3a8c'), fog: new THREE.Color('#22184c') };
+/* 0 = a bright day, 1 = the deep, starry, mysterious sky high above the clouds */
+function setMystery(k){
+  k = clamp(k, 0, 1);
+  const u = skyDome.material.uniforms;
+  u.top.value.copy(SKY_DAY.top).lerp(SKY_NIGHT.top, k);
+  u.mid.value.copy(SKY_DAY.mid).lerp(SKY_NIGHT.mid, k);
+  u.low.value.copy(SKY_DAY.low).lerp(SKY_NIGHT.low, k);
+  scene.fog.color.copy(SKY_DAY.fog).lerp(SKY_NIGHT.fog, k);
+  scene.fog.far = 380 + k * 260;
+  stars.visible = k > 0.01;
+  stars.material.opacity = k;
+}
+
+/* the house stage shows its own ground only: the bridge side is put away */
+function bridgeSide(on){
+  scene.children.forEach((o) => {
+    if (!o.userData.bridgeSide) return;
+    if (!on){ if (o.visible){ o.userData.hid = true; o.visible = false; } }
+    else if (o.userData.hid){ o.visible = true; o.userData.hid = false; }
+  });
+  state.homeStage = !on;
+}
+
+/* fly the plane along a curve; the camera chases it (or follows `cam`) */
+async function flyAlong(curve, ms, { cam = null, onK = null, ease = easeInOut, back = 15, up = 5.6 } = {}){
   const t0 = performance.now();
-  const dur = beat(4400);
+  const dur = beat(ms);
   while (true){
     const k = Math.min(1, (performance.now() - t0) / dur);
-    const e = easeInOut(k);
+    const e = ease(k);
     const at = curve.getPoint(e);
-    const ahead = curve.getPoint(Math.min(1, e + 0.015));
+    const ahead = curve.getPoint(Math.min(1, e + 0.01));
+    const d = ahead.clone().sub(at);
     plane.group.position.copy(at);
-    plane.group.rotation.y = Math.atan2(ahead.x - at.x, ahead.z - at.z) + Math.PI;
-    plane.group.rotation.z = -clamp((ahead.x - at.x) * 4, -0.5, 0.5);
+    if (d.lengthSq() > 1e-6){
+      plane.group.rotation.y = Math.atan2(d.x, d.z) + Math.PI;
+      const flat = Math.hypot(d.x, d.z);
+      plane.group.rotation.x = clamp(Math.atan2(d.y, flat), -0.5, 0.5);
+      /* bank into the turn */
+      const side = curve.getPoint(Math.min(1, e + 0.03)).sub(ahead);
+      const turn = d.x * side.z - d.z * side.x;
+      plane.group.rotation.z = clamp(plane.group.rotation.z * 0.9 + clamp(turn * 6, -0.7, 0.7) * 0.1, -0.7, 0.7);
+    }
     plane.prop.rotation.z += 1.6;
-
-    const dir = ahead.clone().sub(at);
-    if (dir.lengthSq() < 0.0001) dir.set(0, -0.2, -1);
-    dir.normalize();
-    const follow = at.clone().sub(dir.clone().multiplyScalar(15)).add(new THREE.Vector3(0, 6.4, 0));
-    camera.position.lerp(follow, 0.14);
-    lookCur.lerp(at.clone().add(dir.clone().multiplyScalar(5)), 0.18);
+    if (onK) onK(k, at);
+    const dir = d.lengthSq() > 1e-6 ? d.clone().normalize() : new THREE.Vector3(0, 0, -1);
+    if (cam){
+      const c = cam(k, at, dir);
+      camera.position.lerp(c.pos, c.lerp || 0.12);
+      lookCur.lerp(c.look, c.lookLerp || 0.16);
+    } else {
+      const follow = at.clone().sub(dir.clone().multiplyScalar(back)).add(new THREE.Vector3(0, up, 0));
+      camera.position.lerp(follow, 0.12);
+      lookCur.lerp(at.clone().add(dir.clone().multiplyScalar(5)), 0.16);
+    }
     camera.lookAt(lookCur);
     await frame();
     if (k >= 1) break;
   }
+}
+
+async function flyVillage(from){
+  state.cutscene = true;
+  state.camMode = 'still';
+  state.phase = 'plane';
+  setPhase('INTO THE SKY');
+  const land = new THREE.Vector3(0, 0.62, WAYS_Z + 6.4);
+
+  /* 1 · take off down the runway and climb up through the clouds */
+  const spinT0 = performance.now();
+  while (performance.now() - spinT0 < beat(420)){ plane.prop.rotation.z += 0.9; await frame(); }
+  makePuff(from.x, 0.4, from.z + 1.5, 1.4);
+  const climb = new THREE.CatmullRomCurve3([
+    from.clone(),
+    new THREE.Vector3(from.x, from.y, from.z - 7),
+    new THREE.Vector3(0, 2.6, from.z - 15),
+    new THREE.Vector3(0, 12, -80),
+    new THREE.Vector3(-10, 30, -112),
+    new THREE.Vector3(-30, 40, -150),
+    new THREE.Vector3(-52, 36, -178)
+  ]);
+  revealEarth();
+  await flyAlong(climb, 3000, {
+    ease: (k) => k * k * (3 - 2 * k) * 0.6 + k * 0.4,
+    onK: (k) => {
+      if (k > 0.5 && state.showField !== false){ state.showField = false; bridgeSide(false); }
+      setMystery((k - 0.35) / 0.65);
+      if (k > 0.5) trail.live = true;
+    }
+  });
+  banner('Up above the clouds… round the Earth! 🌍✨', 'good', 2600);
+
+  /* 2 · one slow, mysterious loop around the Earth */
+  const R = EARTH_R + 22;
+  const axis = new THREE.Vector3(0.22, 1, 0.12).normalize();
+  const start = plane.group.position.clone();
+  const u = start.clone().sub(EARTH_POS).projectOnPlane(axis).normalize();
+  const v = new THREE.Vector3().crossVectors(axis, u).normalize();
+  const ring = (a, r = R) => EARTH_POS.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r);
+  const pts = [start];
+  for (let k = 1; k <= 26; k++) pts.push(ring((k / 26) * Math.PI * 2.15, R + Math.sin(k / 26 * Math.PI) * 4));
+  const orbit = new THREE.CatmullRomCurve3(pts);
+  await flyAlong(orbit, 2500, {
+    ease: (k) => k,
+    cam: (k, at, dir) => {
+      const out = at.clone().sub(EARTH_POS).normalize();
+      return { pos: at.clone().addScaledVector(dir, -17).addScaledVector(out, 11), look: at.clone().lerp(EARTH_POS, 0.1), lerp: 0.22, lookLerp: 0.3 };
+    }
+  });
+
+  /* 3 · out of the orbit, down through the dusk to the house ground */
+  state.showHome = true;
+  bridgeSide(false);
+  sunOver(HOME_Z);
+  banner('There — the house island!', 'info', 2200);
+  const p0 = plane.group.position.clone();
+  const down = new THREE.CatmullRomCurve3([
+    p0,
+    new THREE.Vector3(-96, p0.y * 0.5 + 6, -205),
+    new THREE.Vector3(-86, 44, -172),
+    new THREE.Vector3(-40, 48, -152),
+    new THREE.Vector3(-14, 38, -140),
+    new THREE.Vector3(4, 28, -118),
+    new THREE.Vector3(18, 20, -88),
+    new THREE.Vector3(10, 12, -78),
+    new THREE.Vector3(1, 6, land.z + 18),
+    new THREE.Vector3(0, 2, land.z + 6),
+    land.clone()
+  ]);
+  await flyAlong(down, 3900, {
+    onK: (k) => {
+      setMystery(1 - k * 1.8);
+      if (k > 0.45){ earth.group.visible = false; trail.live = false; }
+    }
+  });
+  trail.live = false;
+  setMystery(0);
 
   plane.group.position.copy(land);
   plane.group.rotation.set(0, 0, 0);
@@ -2975,24 +3369,21 @@ async function flyVillage(from){
   });
   await sleep(700);
 
-  /* the crew hops out and the plane taxis off the lawn so it doesn't sit in
-     front of the three ways */
-  const taxi = new THREE.Vector3(land.x + 2, land.y + 5, land.z - 30);
+  /* the plane lifts away and is gone, leaving the crew at the three ways */
+  const taxi = new THREE.Vector3(land.x + 2, land.y + 14, land.z - 40);
   const t1 = performance.now();
   while (true){
-    const k = Math.min(1, (performance.now() - t1) / beat(1100));
-    plane.group.position.set(
-      land.x + (taxi.x - land.x) * k,
-      land.y + (taxi.y - land.y) * k,
-      land.z + (taxi.z - land.z) * k
-    );
-    plane.group.rotation.y += 0.02;
+    const k = Math.min(1, (performance.now() - t1) / beat(1300));
+    const e = k * k;
+    plane.group.position.set(land.x + (taxi.x - land.x) * e, land.y + (taxi.y - land.y) * e, land.z + (taxi.z - land.z) * e);
+    plane.group.rotation.x = 0.25 * k;
     plane.prop.rotation.z += 1.2;
     await frame();
     if (k >= 1) break;
   }
   plane.group.visible = false;
-  await sleep(420);
+  plane.group.rotation.set(0, 0, 0);
+  await sleep(300);
 }
 
 /* everyone is on the lawn: each hero picks one of the three ways */
@@ -3004,6 +3395,8 @@ function sunOver(z){
 
 async function villageStage(){
   sunOver(HOME_Z);
+  state.showHome = true;
+  state.showField = false;
   state.phase = 'ways';
   state.busy = true;
   state.cutscene = false;
@@ -3162,7 +3555,7 @@ async function rainCloud(x, y, z){
   g.position.set(x, y, z);
   const cloudMat = new THREE.MeshStandardMaterial({ color: '#8d99a8', roughness: 1, transparent: true, opacity: 0 });
   [[0, 0, 0, 0.9], [-0.85, -0.15, 0.1, 0.65], [0.85, -0.12, 0, 0.7], [0.3, 0.38, -0.1, 0.62]].forEach(([dx, dy, dz, r]) => {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 7, 5), cloudMat);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), cloudMat);
     b.position.set(dx, dy, dz);
     g.add(b);
   });
@@ -3390,14 +3783,32 @@ async function raceStage(){
   })).then(() => ways.forEach((w) => { w.curtain.material.opacity = 0; }));
   await sleep(160);
 
+  /* one path at a time, left to right, each with its own camera running beside it */
   const race = { winner: null, house: null };
-  await Promise.all(cast.map((p) => runPath(p, ways[p.wayPick] || ways[0], race)));
-  if (race.house) await race.house;
-
-  ways.forEach((w) => { if (w !== win) mistAway(w); });
-  ways.forEach((w) => {
-    if (w !== win && w.pickers.length) rainCloud(w.group.position.x, 4.2, WAYS_Z + w.slabs[PATH_BREAK - 1].z);
-  });
+  for (const w of ways.filter((q) => q.pickers.length)){
+    state.runWay = w;
+    state.camMode = 'runway';
+    /* one runner at a time, each with their own camera angle */
+    for (let r = 0; r < w.pickers.length; r++){
+      const p = w.pickers[r];
+      state.follow = p;
+      state.runOne = p;
+      state.runSide = (r % 2 ? 1 : -1) * (w.index === 0 ? 1 : -1);
+      banner(`${p.name} — the ${['plank', 'stone', 'crystal'][w.index]} path!`, 'info', 1500);
+      await sleep(850);
+      await runPath(p, w, race);
+      if (race.house){ await race.house; race.house = null; }
+      await sleep(450);
+    }
+    state.runOne = null; state.runSide = 0;
+    if (w !== win){
+      mistAway(w);
+      rainCloud(w.group.position.x, 4.2, WAYS_Z + w.slabs[PATH_BREAK - 1].z);
+    }
+    await sleep(900);
+  }
+  state.runWay = null;
+  ways.forEach((w) => { if (w !== win && !w.pickers.length) mistAway(w); });
 
   if (race.winner){
     const w = race.winner;
@@ -3417,11 +3828,167 @@ async function raceStage(){
     return;
   }
 
-  /* nobody chose the right door: show where the house was, then shuffle */
+  /* nobody chose the right door: show where the house was, then they fight for it */
+  state.camMode = 'ways';
+  state.waysHouse = state.houseWay;
   banner(`The house was behind the ${WAY_NAMES[state.houseWay]} door — nobody found it!`, 'info', 2400);
   await raiseHouse(win);
-  await sleep(900);
-  await luckyShuffle(cast);
+  await sleep(1300);
+  state.waysHouse = null;
+  await fightStage(cast);
+}
+
+/* nobody found the house: no lucky draw — they fight for it. One at a time a
+   random hero charges another and shoves them off the edge, until one is left */
+async function fightStage(cast){
+  state.phase = 'reveal';
+  state.camMode = 'fight';
+  setPhase('PUSH FIGHT');
+  banner('Nobody found the house — PUSH FIGHT! 💥', 'bad', 2600);
+  const C = new THREE.Vector3(0, 0, GATE_FRONT - 4.6);
+  const edgeZ = GATE_FRONT;
+  state.fight = { center: C.clone(), a: null, v: null };
+
+  /* a gold ring on the grass by the edge marks the fighting ground */
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.7, 4.1, 64),
+    new THREE.MeshBasicMaterial({ color: '#ffd23d', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(C.x, 0.06, C.z);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(3.7, 64),
+    new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.28, depthWrite: false }));
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.set(C.x, 0.05, C.z);
+  scene.add(ring, disc);
+
+  /* everyone floats back up onto the field and stands round the ring */
+  const spot = (i, n) => {
+    const a = Math.PI * 0.15 + (i / Math.max(1, n)) * Math.PI * 2;
+    return C.clone().add(new THREE.Vector3(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.1 - 0.5));
+  };
+  cast.forEach((p, i) => {
+    const s0 = spot(i, cast.length);
+    p.rig.root.visible = true;
+    p.shadow.visible = true;
+    p.tag.visible = true;
+    p.rig.root.rotation.set(0, 0, 0);
+    p.rig.root.position.set(s0.x, -9, s0.z);
+    p.rig.root.scale.setScalar(1);
+    p.spin = false;
+    p.fell = false;
+    setHeroMode(p.rig, 'idle');
+  });
+  await Promise.all(cast.map(async (p, i) => {
+    await sleep(i * 140);
+    const s0 = spot(i, cast.length);
+    await moveTo(p, s0, 900, 0);
+    p.yaw = Math.atan2(C.x - s0.x, C.z - s0.z);
+    makePuff(s0.x, 0.2, s0.z, 0.55);
+  }));
+  await sleep(500);
+
+  let alive = cast.slice();
+  while (alive.length > 1){
+    const a = alive[rndInt(alive.length)];
+    const others = alive.filter((q) => q !== a);
+    const v = others[rndInt(others.length)];
+    await pushDuel(a, v, C, edgeZ);
+    alive = alive.filter((q) => q !== v);
+    if (alive.length > 1){
+      banner(`${alive.length} left — keep fighting!`, 'info', 1400);
+      await Promise.all(alive.map((p, i) => {
+        const s0 = spot(i, alive.length);
+        setHeroMode(p.rig, 'run');
+        p.yaw = Math.atan2(s0.x - p.rig.root.position.x, s0.z - p.rig.root.position.z);
+        return moveTo(p, s0, 650, 0.2).then(() => { setHeroMode(p.rig, 'idle'); p.yaw = Math.atan2(C.x - s0.x, C.z - s0.z); });
+      }));
+      await sleep(400);
+    }
+  }
+
+  const w = alive[0];
+  state.fight.a = w; state.fight.v = null;
+  setHeroMode(w.rig, 'cheer');
+  w.yaw = 0;
+  banner(`${w.name} is the last one standing! 🏆`, 'good', 2600);
+  ringPulse(w.rig.root.position, '#ffd23d');
+  await fireworks(w.rig.root.position.x, 7, w.rig.root.position.z - 3, 6);
+  await sleep(700);
+  scene.remove(ring, disc);
+  ring.geometry.dispose(); ring.material.dispose();
+  disc.geometry.dispose(); disc.material.dispose();
+  state.fight = null;
+  state.follow = w;
+  endKind = 'fight';
+  showResult([w]);
+}
+
+/* one shove: the victim backs to the edge, the attacker charges, and over they go */
+async function pushDuel(a, v, C, edgeZ){
+  state.fight.a = a;
+  state.fight.v = v;
+  banner(`${a.name} charges at ${v.name}! 💨`, 'info', 1600);
+  const V = new THREE.Vector3(clamp(v.rig.root.position.x, -2.6, 2.6), 0, edgeZ - 1.6);
+  const S = V.clone().add(new THREE.Vector3(rand(-0.8, 0.8), 0, -4.6));
+  setHeroMode(v.rig, 'run');
+  setHeroMode(a.rig, 'run');
+  v.yaw = Math.atan2(V.x - v.rig.root.position.x, V.z - v.rig.root.position.z);
+  a.yaw = Math.atan2(S.x - a.rig.root.position.x, S.z - a.rig.root.position.z);
+  await Promise.all([moveTo(v, V, 700, 0.2), moveTo(a, S, 700, 0.2)]);
+  v.yaw = Math.PI;
+  a.yaw = Math.atan2(V.x - S.x, V.z - S.z);
+  setHeroMode(v.rig, 'hit');
+  setHeroMode(a.rig, 'idle');
+  await sleep(520);
+
+  /* the charge */
+  setHeroMode(a.rig, 'run');
+  const hitAt = V.clone().add(new THREE.Vector3(0, 0, -0.85));
+  await moveTo(a, hitAt, 300, 0.05);
+  setHeroMode(a.rig, 'cheer');
+  makePuff(V.x, 0.9, V.z - 0.4, 0.6);
+  sparkleBurst(V.x, 1.2, V.z, '#ffe27a', 16, 1.9);
+  ringPulse(V, '#ff7a45');
+  /* a little camera shake on the hit */
+  const sh0 = performance.now();
+  (async () => { while (performance.now() - sh0 < 260){ camera.position.x += rand(-0.12, 0.12); camera.position.y += rand(-0.08, 0.08); await frame(); } })();
+
+  /* the victim sails over the edge, tumbling, and drops into the sky */
+  v.spin = true;
+  v.moving = true;
+  const root = v.rig.root;
+  const E = new THREE.Vector3(V.x + rand(-0.6, 0.6), 0, edgeZ + 1.8);
+  let t0 = performance.now();
+  while (true){
+    const k = Math.min(1, (performance.now() - t0) / beat(560));
+    root.position.set(V.x + (E.x - V.x) * k, Math.sin(Math.PI * k) * 2.2 + 0.1 * k, V.z + (E.z - V.z) * k);
+    root.rotation.set(k * 1.5, Math.PI, k * 0.9);
+    await frame();
+    if (k >= 1) break;
+  }
+  banner(`${a.name} pushed ${v.name} off! 😱`, 'bad', 1800);
+  let vy = 1.8, last = performance.now();
+  t0 = last;
+  while (performance.now() - t0 < beat(1400)){
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    vy -= 22 * dt;
+    root.position.z += 3.2 * dt;
+    root.position.y += vy * dt;
+    root.rotation.x += dt * 5;
+    root.rotation.z += dt * 3;
+    await frame();
+  }
+  makePuff(root.position.x, root.position.y, root.position.z, 1.2);
+  root.visible = false;
+  v.shadow.visible = false;
+  v.tag.visible = false;
+  v.spin = false;
+  v.moving = false;
+  v.fell = true;
+  root.rotation.set(0, 0, 0);
+  setHeroMode(a.rig, 'idle');
+  await sleep(500);
 }
 
 /* nobody found the house: a spotlight hops between everyone and picks a winner */
@@ -3456,7 +4023,7 @@ async function luckyShuffle(cast){
     new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
   );
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.8, 1.15, 20),
+    new THREE.RingGeometry(0.8, 1.15, 40),
     new THREE.MeshBasicMaterial({ color: '#ffd23d', transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false })
   );
   ring.rotation.x = -Math.PI / 2;
@@ -3625,6 +4192,8 @@ function showResult(winnersIn){
       $('#resSub').textContent = 'raced down the right path and reached the house first!';
     } else if (endKind === 'lucky'){
       $('#resSub').textContent = 'nobody found the house — won the lucky shuffle!';
+    } else if (endKind === 'fight'){
+      $('#resSub').textContent = 'nobody found the house — pushed everyone off and won the fight!';
     } else if (endKind === 'solo'){
       $('#resSub').textContent = 'nobody else found a plane — #1 flew home to Earth!';
     } else {
@@ -3643,7 +4212,7 @@ function showResult(winnersIn){
   $('#resRows').innerHTML = state.players.map((p) => {
     const win = winners.some((w) => w.id === p.id);
     const note = win
-      ? (endKind === 'house' ? '🏠 House' : endKind === 'lucky' ? '🍀 Lucky' : '🏆 Home')
+      ? (endKind === 'house' ? '🏠 House' : endKind === 'lucky' ? '🍀 Lucky' : endKind === 'fight' ? '💥 Fight' : '🏆 Home')
       : p.across
         ? 'Crossed'
         : `Step ${p.step}/${COLS}`;
@@ -3710,7 +4279,11 @@ function startGame(){
   const lanes = 3;
   state.lanes = lanes;
   buildBridge(lanes);
-  state.players.forEach((p) => { p.deck = makeDeck(lanes, state.difficulty); });
+  // ONE bridge for everyone, fixed before the game starts: the same safe tile in every row
+  // for all players (e.g. 1 3 2 2 2 3 2), and a tile that breaks stays broken for the rest
+  const bridge = makeDeck(lanes, state.difficulty);
+  state.bridgePattern = bridge.safe.map((r) => r[0]);
+  state.players.forEach((p) => { const own = makeDeck(lanes, state.difficulty); own.safe = bridge.safe; own.broken = bridge.broken; p.deck = own; });
 
   state.players.forEach((p, i) => {
     const spot = waitSpot(i, state.players.length);
@@ -3751,6 +4324,14 @@ function startGame(){
   state.players.forEach((p) => { p.cratePick = null; p.wayPick = null; p.rank = 0; });
   plane.group.visible = false;
   plane.group.scale.setScalar(1);
+  plane.group.rotation.set(0, 0, 0);
+  state.showHome = false;
+  state.showField = true;
+  state.runWay = null; state.runOne = null; state.runSide = 0;
+  state.fight = null;
+  bridgeSide(true);
+  setMystery(0);
+  trail.live = false;
   earth.group.visible = false;
   earth.group.position.copy(EARTH_POS);
   earth.group.scale.setScalar(1);
@@ -4110,6 +4691,12 @@ function tick(){
     }
   }
 
+  const bridgeView = state.phase === 'bridge' && state.camMode !== 'home' && !state.finale;
+  farWorld.visible = !bridgeView;
+  bridgeScenery.endIsle.visible = bridgeView && !state.homeStage;
+  homeWorld.visible = !!state.showHome;
+  planeWorld.visible = state.showField !== false;
+  if (trail.live) trail.tick(dt);
   if (plane.group.visible) plane.prop.rotation.z += dt * 9;
   if (earth.group.visible) earth.globe.rotation.y += dt * 0.03;
 
@@ -4121,12 +4708,27 @@ function tick(){
 /* the sky keeps only the far-away scenery clouds: nothing drifts near the
    bridge, so no weather ever crosses the path or hides a tile */
 buildSky();
-scene.add(island(START_R, 0, '#86b862'));
-[[-5.8, 3.0, 0.9], [5.5, 4.0, 1.0], [-2.8, 6.2, 0.78], [3.2, 6.5, 0.86]].forEach(([x, z, s]) => {
-  scene.add(pineTree(x, z, s));
+scene.add(island(START_R, START_Z, '#8fdc4c'));
+{
+  const edgeLine = new THREE.Mesh(new THREE.TorusGeometry(START_R - 0.45, 0.13, 10, 120), mat('#f4d92c', { rough: 0.6 }));
+  edgeLine.rotation.x = -Math.PI / 2;
+  edgeLine.position.set(0, 0.02, START_Z);
+  scene.add(edgeLine);
+}
+/* round bushes and grey rocks at the lawn's corners, as in the picture */
+[[-6.9, -1.6, 1.0], [6.9, -1.4, 1.0], [-7.4, 1.2, 0.8], [7.3, 1.5, 0.85]].forEach(([x, z, s]) => {
+  const g = new THREE.Group();
+  [[0, 0.5, 0, 0.75], [-0.7, 0.4, 0.2, 0.55], [0.7, 0.4, 0.1, 0.58], [0.1, 0.95, 0, 0.5]].forEach(([bx, by, bz, r], i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat(['#4fae30', '#5fc03a', '#6dcb45', '#59b836'][i], { rough: 0.9 }));
+    m.position.set(bx, by, bz);
+    m.castShadow = true;
+    g.add(m);
+  });
+  g.position.set(x, 0, z + START_Z);
+  g.scale.setScalar(s);
+  scene.add(g);
 });
-scene.add(bush(-6.6, -1.2, 1.2));
-scene.add(bush(6.4, -0.6, 1.0));
+[[-5.4, -3.6, 0.9], [5.6, -3.4, 1.0], [-6.2, -0.2, 0.6]].forEach(([x, z, s]) => scene.add(greyRock(x, z + START_Z, s)));
 
 const farIsland = slabGround(FIELD_W, FAR_DEPTH, FAR_FRONT - FAR_DEPTH / 2, '#86b862');
 /* trees along the back and both sides, leaving the middle clear for the boxes and the plane */
@@ -4142,13 +4744,39 @@ const farIsland = slabGround(FIELD_W, FAR_DEPTH, FAR_FRONT - FAR_DEPTH / 2, '#86
 scene.add(farIsland);
 
 buildBridge(3);
+/* everything on the bridge side, so the house stage can show its own ground only */
+scene.children.forEach((o) => { if (!o.isLight && o !== skyDome && o !== sun.target && !drifters.includes(o) && o !== farIsland) o.userData.bridgeSide = true; });
+const farStart = new Set(scene.children);
+/* the house island: hidden until the plane brings the crew there */
 buildHome();
 buildWays();
 buildWaysLawn();
+const homeWorld = new THREE.Group();
+scene.children.filter((o) => !farStart.has(o)).forEach((o) => homeWorld.add(o));
+scene.add(homeWorld);
+/* the plane field: its pad, the boxes, and a sea of cloud behind it */
+const fieldStart = new Set(scene.children);
 buildPlanePad();
 buildCrates();
+buildFieldClouds();
+const planeWorld = new THREE.Group();
+scene.children.filter((o) => !fieldStart.has(o)).forEach((o) => planeWorld.add(o));
+planeWorld.add(farIsland);
+scene.add(planeWorld);
 const plane = buildPlane();
+plane.group.rotation.order = 'YXZ';
 const earth = buildEarth();
+const stars = buildStars();
+const trail = buildTrail();
+/* everything past the bridge's end island lives in one group, hidden while the
+   bridge is played: the camera sees only the bridge, its island and the sky */
+const farWorld = new THREE.Group();
+scene.children.filter((o) => !farStart.has(o) && !o.userData.bridgeSide).forEach((o) => farWorld.add(o));
+drifters.filter((d) => d.userData.spin != null).forEach((d) => farWorld.add(d));
+scene.add(farWorld);
+const sceneryStart = new Set(scene.children);
+const bridgeScenery = buildBridgeScenery();
+scene.children.forEach((o) => { if (!sceneryStart.has(o)) o.userData.bridgeSide = true; });
 
 loadNames();
 renderCounts();
